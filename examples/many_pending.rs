@@ -1,11 +1,11 @@
 //! Load check for the background-thread auto-dismiss poll.
 //!
-//! Sends `NOTIFICATION_COUNT` notifications that wait for a click, each from its own thread,
+//! Sends `count` notifications (default 20) that wait for a click, each from its own thread,
 //! with the main thread running the run loop (the long-running daemon pattern). It reports the
 //! CPU time the process used while they sit unanswered, then removes them all from Notification
 //! Centre and checks every waiting thread comes back with `NotificationResponse::None`.
 //!
-//! `cargo run --example many_pending`
+//! `cargo run --example many_pending [-- <count>]`
 
 #![allow(deprecated)]
 
@@ -18,7 +18,7 @@ use std::{
 use mac_notification_sys::*;
 use objc2_foundation::{NSDate, NSRunLoop, NSUserNotificationCenter};
 
-const NOTIFICATION_COUNT: usize = 20;
+const DEFAULT_COUNT: usize = 20;
 const IDLE: Duration = Duration::from_secs(20);
 
 /// CPU time used by this process so far, in seconds, from `ps`.
@@ -45,8 +45,11 @@ fn run_loop_for(duration: Duration) {
 fn main() {
     let bundle = get_bundle_identifier_or_default("safari");
     set_application(&bundle).unwrap();
+    let count: usize = std::env::args().nth(1).map_or(DEFAULT_COUNT, |a| {
+        a.parse().expect("count must be a number")
+    });
 
-    let handles: Vec<_> = (0..NOTIFICATION_COUNT)
+    let handles: Vec<_> = (0..count)
         .map(|i| {
             thread::spawn(move || {
                 Notification::new()
@@ -66,7 +69,7 @@ fn main() {
     run_loop_for(IDLE);
     let used = cpu_seconds() - before;
     println!(
-        "{NOTIFICATION_COUNT} pending notifications: {used:.2}s CPU over {}s ({:.1}%)",
+        "{count} pending notifications: {used:.2}s CPU over {}s ({:.1}%)",
         IDLE.as_secs(),
         used / IDLE.as_secs_f64() * 100.0
     );
@@ -87,7 +90,7 @@ fn main() {
         .filter(|r| matches!(r, NotificationResponse::None))
         .count();
     println!(
-        "removed: {none}/{NOTIFICATION_COUNT} resolved as None in {:.1}s",
+        "removed: {none}/{count} resolved as None in {:.1}s",
         cleared.elapsed().as_secs_f64()
     );
 }
